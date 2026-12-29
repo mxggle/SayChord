@@ -96,10 +96,21 @@ final class OverlayModel: ObservableObject {
 
     init(controller: Controller) { self.controller = controller }
 
+    /// Stopping and transcription share a single indicator, even for a very short tail.
+    var progressLabel: String? {
+        switch phase {
+        case .stopping, .transcribing: isLoading ? "载入中" : "转写中"
+        case .processing: "处理中"
+        default: nil
+        }
+    }
+
     func show(_ new: Controller.Phase) {
         if new == .preparing, phase != .idle { capsuleID &+= 1 }
-        if case .recording(let since) = phase, new == .transcribing {
-            let seconds = Int(Date().timeIntervalSince(since))
+        if case .stopping(let end) = new {
+            let seconds: Int
+            if case .recording(let since) = phase { seconds = max(0, Int(end.timeIntervalSince(since))) }
+            else { seconds = 0 }
             length = String(format: "%d:%02d", seconds / 60, seconds % 60)
         }
         if !phase.isBusy, new.isBusy { length = ""; app = Self.frontmost() }
@@ -201,7 +212,7 @@ struct OverlayView: View {
     @ViewBuilder private var leading: some View {
         switch model.phase {
         case .idle: EmptyView()
-        case .preparing, .recording, .transcribing, .processing, .written: target.transition(Motion.swap)
+        case .preparing, .recording, .stopping, .transcribing, .processing, .written: target.transition(Motion.swap)
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Tint.done).font(.system(size: 17)).transition(Motion.swap)
         case .notice: Image(systemName: "info.circle.fill").foregroundStyle(Tint.quiet).font(.system(size: 17)).transition(Motion.swap)
         case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tint.warning).font(.system(size: 16)).transition(Motion.swap)
@@ -215,7 +226,7 @@ struct OverlayView: View {
                     .accessibilityLabel(app.name)
                     .id(app.name).transition(.blurReplace)
             } else {
-                Image(systemName: "mic.fill").font(.system(size: 15)).foregroundStyle(Tint.quiet).transition(.blurReplace)
+                Image(systemName: model.progressLabel == nil ? "mic.fill" : "text.alignleft").font(.system(size: 15)).foregroundStyle(Tint.quiet).transition(.blurReplace)
             }
         }
         .frame(width: 26, height: 26)
@@ -235,13 +246,21 @@ struct OverlayView: View {
         switch model.phase {
         case .idle, .written:
             EmptyView()
-        case .preparing, .recording, .transcribing, .processing:
+        case .preparing, .recording, .stopping, .transcribing, .processing:
             if let action = model.action { Label(action.name, systemImage: action.icon).lineLimit(1).transition(Motion.swap) }
             time
-            if model.phase == .transcribing, model.isLoading { Text("正在载入模型").foregroundStyle(Tint.quiet).transition(Motion.swap) }
-            if model.phase == .preparing { LateText(text: "准备麦克风") }
-            WaveBars(controller: model.controller, listens: isRecording, preparing: model.phase == .preparing, still: reduceMotion)
-                .transition(Motion.swap)
+            if let label = model.progressLabel {
+                HStack(spacing: 6) {
+                    WorkingIndicator(still: reduceMotion)
+                    Text(label).fixedSize().contentTransition(.identity)
+                }
+                .foregroundStyle(Tint.working)
+                .transition(.identity)
+            } else {
+                if model.phase == .preparing { LateText(text: "准备麦克风") }
+                WaveBars(controller: model.controller, preparing: model.phase == .preparing, still: reduceMotion)
+                    .transition(.identity)
+            }
         case .done(let text), .notice(let text), .failed(let text):
             Text(text).lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.vertical, 3).transition(Motion.swap)
         }
@@ -298,10 +317,32 @@ private struct Shake: ViewModifier {
     }
 }
 
-/// Follows the voice while recording. While something is being worked out, a wave runs through the same bars.
+/// A separate shape and label signal that the hotkey has already stopped dictation.
+private struct WorkingIndicator: View {
+    let still: Bool
+
+    var body: some View {
+        Group {
+            if still {
+                Image(systemName: "hourglass")
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                    let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+                    Circle()
+                        .stroke(AngularGradient(colors: [.white.opacity(0.12), .white], center: .center), lineWidth: 2)
+                        .rotationEffect(.degrees(360 * turn))
+                        .transaction { $0.animation = nil }
+                }
+            }
+        }
+        .frame(width: 13, height: 13)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Static dots while preparing, microphone level only during recording.
 private struct WaveBars: View {
     let controller: Controller
-    let listens: Bool
     let preparing: Bool
     /// Reduce Motion: the bars keep showing the level, but nothing moves by itself.
     let still: Bool
@@ -310,12 +351,11 @@ private struct WaveBars: View {
     private static let width: CGFloat = 3, gap: CGFloat = 2.5, height: CGFloat = 20
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: preparing || (still && !listens))) { context in
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: preparing)) { context in
             // Read here instead of observed, so the level does not redraw the whole capsule.
             // Leave the dots at rest until the microphone actually starts.
             let heights = bars.advance(to: context.date.timeIntervalSinceReferenceDate,
-                                       level: listens ? CGFloat(controller.level) : 0,
-                                       listens: preparing || listens, still: still)
+                                       level: preparing ? 0 : CGFloat(controller.level), still: still)
             Canvas { graphics, size in
                 for (i, value) in heights.enumerated() {
                     let height = Self.width + (Self.height - Self.width) * value
@@ -324,7 +364,7 @@ private struct WaveBars: View {
                 }
             }
         }
-        .foregroundStyle(preparing ? Tint.quiet : listens ? Tint.recording : Tint.working)
+        .foregroundStyle(preparing ? Tint.quiet : Tint.recording)
         .frame(width: CGFloat(Bars.count) * (Self.width + Self.gap) - Self.gap, height: Self.height)
         .accessibilityHidden(true)
     }
@@ -333,23 +373,19 @@ private struct WaveBars: View {
 /// Bar heights, 0…1. They rise quickly and fall slowly, so they never jump between two level readings.
 @MainActor
 private final class Bars {
-    static let count = 7
+    // 11 bars occupy the same 58 pt as the ring and status, keeping the timer anchored.
+    static let count = 11
     private var heights = [CGFloat](repeating: 0, count: count)
     private var last: TimeInterval?
 
-    func advance(to now: TimeInterval, level: CGFloat, listens: Bool, still: Bool) -> [CGFloat] {
+    func advance(to now: TimeInterval, level: CGFloat, still: Bool) -> [CGFloat] {
         let elapsed = min(0.1, max(0.001, now - (last ?? now - 1 / 60)))
         last = now
         for i in 0..<Self.count {
             let place = Double(i) / Double(Self.count - 1)
-            let target: CGFloat
-            if listens {
-                // Higher in the middle, with a slow drift of its own for every bar.
-                let drift = still ? 1 : 0.8 + 0.2 * sin(now * (2.2 + 0.65 * Double(i)) + Double(i) * 2.1)
-                target = min(1, max(0, level)) * (0.5 + 0.5 * sin(.pi * (place * 0.8 + 0.1))) * drift
-            } else {
-                target = still ? 0.3 : 0.08 + 0.62 * pow(max(0, sin(now * 7 - place * 4)), 3)
-            }
+            // Higher in the middle, with a slow drift of its own for every bar.
+            let drift = still ? 1 : 0.8 + 0.2 * sin(now * (2.2 + 0.65 * Double(i)) + Double(i) * 2.1)
+            let target = min(1, max(0, level)) * (0.5 + 0.5 * sin(.pi * (place * 0.8 + 0.1))) * drift
             let speed = target > heights[i] ? 0.045 : 0.16
             heights[i] += (target - heights[i]) * (1 - exp(-elapsed / speed))
         }

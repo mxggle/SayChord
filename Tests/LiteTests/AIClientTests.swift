@@ -82,6 +82,24 @@ final class AIClientTests: XCTestCase {
         XCTAssertEqual(sent.body["messages"] as? [[String: String]], [["role": "system", "content": "sys"], ["role": "user", "content": "usr"]])
     }
 
+    func testLunaQuickCleanupUsesOneRequestAndNeverRetries() async throws {
+        StubProtocol.responses = [(200, openAIAnswer)]
+        let answer = try await QuickCleanup.complete(client(.openAI), text: "Um, hi", terms: ["SayChord"])
+        XCTAssertEqual(answer, "hi")
+        XCTAssertEqual(StubProtocol.requests.count, 1)
+        let request = try XCTUnwrap(StubProtocol.requests.first)
+        XCTAssertEqual(request.body["reasoning_effort"] as? String, "none")
+        XCTAssertEqual(request.body["model"] as? String, "gpt-6-luna")
+        StubProtocol.responses = [(400, #"{"error":{"message":"Unsupported reasoning_effort"}}"#)]
+        do {
+            _ = try await QuickCleanup.complete(client(.openAI), text: "Um, hi", terms: [])
+            XCTFail("Expected failure")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("reasoning_effort"))
+        }
+        XCTAssertEqual(StubProtocol.requests.count, 2)
+    }
+
     private func speech(_ api: AIClient, model: String = "gpt-transcribe", language: String? = nil,
                         terms: [String] = [], enabled: Bool = true) async throws -> String {
         var config = Config()

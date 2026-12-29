@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         switch controller.phase {
         case .preparing, .recording: add("结束录音", #selector(toggleDictation))
-        case .transcribing, .processing: add("正在处理…", nil)
+        case .stopping, .transcribing, .processing: add("正在处理…", nil)
         default: add("开始听写", #selector(toggleDictation))
         }
         add("Actions 面板…", #selector(openPalette))

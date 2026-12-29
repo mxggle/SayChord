@@ -542,6 +542,10 @@ private struct ActionsPage: View {
     private var cleanupNote: String {
         guard store.config.actions.contains(where: { $0.id == store.config.dictationActionID && $0.enabled }) else { return "所选的 Action 已停用或删除，现在不会整理" }
         guard let target = store.config.dictationTarget else { return "先在“模型”里添加 AI 服务并选择默认模型" }
+        if let action = store.config.actions.first(where: { $0.id == store.config.dictationActionID }),
+           QuickCleanup.supports(action, config: store.config) {
+            return "简短清晰的句子直接写入。需要整理时发送文字到 OpenAI，等待超过 1.5 秒就使用原文。"
+        }
         return target.isLocal ? "文字只在本机处理" : "开启后，每次听写的文字都会发送到 \(target.name)"
     }
 

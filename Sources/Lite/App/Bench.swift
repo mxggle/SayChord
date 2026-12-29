@@ -126,8 +126,8 @@ enum CommandLineChecks {
         window.orderFrontRegardless()
         let polish = store.config.actions[0]
         let steps: [(at: Double, phase: Controller.Phase, action: Action?)] = [
-            (0.1, .preparing, nil), (0.3, .recording(since: since), nil), (3.0, .transcribing, nil), (3.5, .written, nil), (4.4, .idle, nil),
-            (5.0, .preparing, polish), (5.2, .recording(since: since.addingTimeInterval(4.9)), polish), (7.4, .transcribing, polish),
+            (0.1, .preparing, nil), (0.3, .recording(since: since), nil), (3.0, .stopping(at: since.addingTimeInterval(2.7)), nil), (3.2, .transcribing, nil), (3.5, .written, nil), (4.4, .idle, nil),
+            (5.0, .preparing, polish), (5.2, .recording(since: since.addingTimeInterval(4.9)), polish), (7.4, .stopping(at: since.addingTimeInterval(7.1)), polish), (7.6, .transcribing, polish),
             (7.9, .processing, polish), (9.4, .failed("AI 处理失败：OpenAI 连接超时。已写入原文"), polish), (11.4, .idle, nil),
         ]
         var next = 0, frame = 0

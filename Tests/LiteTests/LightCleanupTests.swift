@@ -7,7 +7,39 @@ final class LightCleanupTests: XCTestCase {
         XCTAssertEqual(problem == nil, safe, "\(source) → \(output) \(problem ?? "")", line: line)
     }
 
+    func testOnlyOrdinaryLunaPresetUsesTheFastPath() {
+        var config = Config()
+        let service = AIService(kind: .openAI)
+        config.services = [service]
+        var cleanup = Action.presets[0]
+        cleanup.model = ModelChoice(serviceID: service.id, model: "gpt-6-luna")
+        XCTAssertTrue(QuickCleanup.supports(cleanup, config: config))
+        cleanup.prompt += " Never change case."
+        XCTAssertFalse(QuickCleanup.supports(cleanup, config: config))
+        cleanup.prompt = LightCleanup.prompt
+        config.services[0].baseURL = "https://example.org/v1"
+        XCTAssertFalse(QuickCleanup.supports(cleanup, config: config))
+        config.services = [service]
+        cleanup.model?.model = "other"
+        XCTAssertFalse(QuickCleanup.supports(cleanup, config: config))
+    }
+
+    func testRoutingSkipsClearSentencesAndDetectsStutters() {
+        for text in ["好的。", "这个按钮就是用来暂停的。", "我的老师今天请假。", "我们这个产品", "明日は何時ですか？",
+                     "This is very, very important.", "嗯，运行 --dry-run", "打开 https://example.org"] {
+            XCTAssertFalse(QuickCleanup.needsRequest(text), text)
+        }
+        for text in ["我，我想试试。", "就是就是那个。", "它老师会把字写错。", "周三，不对，周四。", "えっと、来週です。",
+                     "Please send the the link.", "Um, send it.", "I want to, I want to test it.",
+                     "我准备打开打开设置。", "先说一下、说一下原因。", String(repeating: "长句子", count: 20)] {
+            XCTAssertTrue(QuickCleanup.needsRequest(text), text)
+        }
+    }
+
     func testAllowsLightEditsAndExplicitCorrections() {
+        check("改成 30 元，不对，改成 35 元，不要上线。", "改成 35 元，不要上线。", safe: true)
+        check("改成 30 元，不对，改成 35 元，不要上线。", "改成 35 美元，不要上线。", safe: false)
+        check("30 元还是 35 元？", "35 元", safe: false)
         check("嗯，周三，不对，周四，可能只发预览", "周四，可能只发预览。", safe: true)
         check("明天上午九点，不对，是下午三点半开会。", "明天下午三点半开会。", safe: true)
         check("3件不对改成4件", "4件", safe: true)

@@ -28,6 +28,16 @@ final class CorrectionMemoryTests: XCTestCase {
         XCTAssertEqual(memory.apply(to: "Superbase", manual: []), "Superbase")
     }
 
+    func testAmbiguousChineseWordsDoNotBecomeGlobalReplacements() {
+        var memory = CorrectionMemory(enabled: true)
+        for _ in 0..<3 {
+            memory.record(LearnedEdit(wrong: "老师", right: "老是"), manual: [])
+            memory.record(LearnedEdit(wrong: "老是", right: "老师"), manual: [])
+        }
+        XCTAssertTrue(memory.entries.isEmpty)
+        XCTAssertEqual(memory.apply(to: "老师老是迟到。", manual: []), "老师老是迟到。")
+    }
+
     func testCompetingCorrectionsRestartAndManualRulesTakePrecedence() {
         var memory = CorrectionMemory(enabled: true)
         let manual = [Correction(wrong: "superbase", right: "Other")]

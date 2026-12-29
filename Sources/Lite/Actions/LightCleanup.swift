@@ -27,7 +27,7 @@ enum LightCleanup {
         pattern: #"不要|不能|不许|不得|暂不|不(?!对(?:[，,、]|改成|改到|是))|没有|别|仅|只|可能|大概|也许|だけ|のみ|まだ|かも|ない|ません|禁止|(?<![a-z])(?:no|not|never|without|only|maybe|perhaps|might|cannot|[a-z]+n['’]t)(?![a-z])"#
     )
     private static let timeOfDay = #"(?:上午|中午|下午|晚上|午前|午後)?"#
-    private static let unit = #"(?:%|％|美元|欧元|日元|元|円|件|点半?|時半?|分|日|月|年|个|倍|[ ]?(?:kg|mg|km|cm|GB|MB|USD|JPY|[ap]m)(?![a-zA-Z]))"#
+    private static let unit = #"(?:[ \t]?(?:%|％|美元|欧元|日元|元|円|件|点半?|時半?|分|日|月|年|个|倍|(?:kg|mg|km|cm|GB|MB|USD|JPY|[ap]m)(?![a-zA-Z])))"#
     private static let amounts = try! NSRegularExpression(
         pattern: timeOfDay + #"(?:[-+−]?\d+(?:[.,:/-]\d+)*[万亿千]?"# + unit + #"?|[零〇一二两三四五六七八九十百千万亿]+"# + unit + ")"
     )

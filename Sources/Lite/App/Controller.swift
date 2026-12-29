@@ -11,6 +11,8 @@ final class Controller: ObservableObject {
         case idle
         case preparing
         case recording(since: Date)
+        /// Stop was accepted. The recorder may still be finishing the last syllable.
+        case stopping(at: Date)
         case transcribing
         case processing
         /// The text is in the app in front.
@@ -72,7 +74,10 @@ final class Controller: ObservableObject {
         recorder.$recoveryError.receive(on: DispatchQueue.main).compactMap { $0 }.sink { [weak self] error in
             guard let self else { return }
             recorder.clearRecoveryError()
-            guard case .recording = phase else { return }
+            switch phase {
+            case .recording, .stopping: break
+            default: return
+            }
             hotkeys.cancelDictation()
             abandonRecording(keepAudio: true)
             finish(.failed("麦克风中断：\(error.localizedDescription)。已录的部分可在“历史”里重新识别"))
@@ -110,7 +115,7 @@ final class Controller: ObservableObject {
         hotkeys.onCancelPressed = { [weak self] in MainActor.assumeIsolated { self?.cancel() } }
         // Another key while the recording key is held: the user meant a shortcut, not dictation.
         hotkeys.onPushToTalkInterruption = { [weak self] in MainActor.assumeIsolated {
-            guard let self, self.phase.isBusy else { return }
+            guard let self, self.startTask != nil else { return }
             // After a second of speech the key was an accident, and the words count more.
             if case .recording(let since) = self.phase, Date().timeIntervalSince(since) > 1 { return }
             self.hotkeys.cancelDictation()
@@ -184,7 +189,7 @@ final class Controller: ObservableObject {
     func cancel() {
         hotkeys.cancelDictation()
         switch phase {
-        case .preparing, .recording:
+        case .preparing, .recording, .stopping:
             // A long recording is kept, a slip of the finger must not cost minutes of speech.
             let keep = recorder.totalBufferDuration > 30
             abandonRecording(keepAudio: keep)
@@ -294,6 +299,8 @@ final class Controller: ObservableObject {
     private func end() {
         guard phase.isBusy, let start = startTask else { return }
         startTask = nil
+        // Publish synchronously, before awaiting either startup or the release tail.
+        phase = .stopping(at: Date())
         let id = run
         let action = action ?? store.config.dictationAction
         workTask = Task {
@@ -407,16 +414,25 @@ final class Controller: ObservableObject {
         var entry = start
         entry.final = entry.raw
         let fromText = entry.seconds == 0
-        if let action {
+        let automatic = !fromText && self.action == nil
+        let quick = automatic && action.map { QuickCleanup.supports($0, config: store.config) } == true
+        if quick && !QuickCleanup.needsRequest(entry.raw) {
+            entry.action = ""
+        } else if let action {
             phase = .processing
             let began = ContinuousClock.now
             do {
                 guard let ai = store.config.model(for: action) else { throw AIError(message: "没有可用的 AI 模型") }
-                let answer = try await AIClient(ai.service).complete(
-                    model: ai.model, system: PromptBuilder.system(action, terms: store.config.terms),
-                    // Longer text takes longer to write, but dictation must never hang.
-                    user: PromptBuilder.user(entry.raw), timeout: 15 + Double(entry.raw.count) / 100
-                )
+                let client = AIClient(ai.service)
+                let answer: String
+                if quick {
+                    answer = try await QuickCleanup.complete(client, text: entry.raw, terms: store.config.terms)
+                } else {
+                    answer = try await client.complete(
+                        model: ai.model, system: PromptBuilder.system(action, terms: store.config.terms),
+                        user: PromptBuilder.user(entry.raw), timeout: 15 + Double(entry.raw.count) / 100
+                    )
+                }
                 guard id == run else { return }
                 let clean = PromptBuilder.clean(answer)
                 guard !clean.isEmpty else { throw AIError(message: "\(ai.service.name) 返回了空内容") }
@@ -425,6 +441,10 @@ final class Controller: ObservableObject {
                 } else {
                     entry.final = clean
                 }
+            } catch is QuickCleanup.TimedOut {
+                guard id == run, !Task.isCancelled else { return }
+                // A deadline is expected on slow connections. Keep the original text.
+                entry.problem = QuickCleanup.timeoutNote
             } catch {
                 guard id == run, !(error is CancellationError) else { return }
                 entry.problem = "AI 处理失败：\(error.localizedDescription)"
@@ -434,7 +454,7 @@ final class Controller: ObservableObject {
         // Text the user already has must not be replaced by itself after a failure.
         if fromText, !entry.problem.isEmpty { return finish(.failed(entry.problem)) }
         // Run after any optional cleanup. Neither the ASR nor the AI request needs these local pairs.
-        let learns = !fromText && self.action == nil && output == .insert && store.config.correctionMemory.enabled
+        let learns = automatic && output == .insert && store.config.correctionMemory.enabled
         if learns { entry.final = store.config.correctionMemory.apply(to: entry.final, manual: store.config.corrections) }
         await deliver(entry, output: output, title: action?.name ?? "听写", target: target, id: id, learns: learns)
     }
@@ -447,7 +467,7 @@ final class Controller: ObservableObject {
         case .copy: "已复制原文"
         case .preview: "窗口里是原文"
         }
-        let failure = entry.problem.isEmpty ? nil : "\(entry.problem)。\(used)"
+        let failure = entry.problem.isEmpty || entry.problem == QuickCleanup.timeoutNote ? nil : "\(entry.problem)。\(used)"
         // The selection belongs to the app it came from. If another app is in front now, show the result instead.
         let moved = target != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier != target?.processIdentifier
         switch output {

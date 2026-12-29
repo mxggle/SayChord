@@ -18,7 +18,9 @@ struct CorrectionMemory: Codable, Equatable {
     mutating func forget(_ id: UUID) { entries.removeAll { $0.id == id } }
 
     private func conflicts(_ pair: Correction, with rules: [Correction]) -> Bool {
-        rules.contains { rule in
+        // Both are ordinary words. Let context decide, even for pairs learned before this update.
+        if (pair.wrong == "老师" && pair.right == "老是") || (pair.wrong == "老是" && pair.right == "老师") { return true }
+        return rules.contains { rule in
             rule.wrong.caseInsensitiveCompare(pair.wrong) == .orderedSame ||
             rule.wrong.caseInsensitiveCompare(pair.right) == .orderedSame ||
             rule.right.caseInsensitiveCompare(pair.wrong) == .orderedSame
