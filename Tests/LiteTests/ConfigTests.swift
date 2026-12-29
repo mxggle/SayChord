@@ -19,6 +19,7 @@ final class ConfigTests: XCTestCase {
         store.config.terms = ["Supabase"]
         store.config.corrections = [Correction(wrong: "a", right: "b")]
         store.config.cleansDictation = true
+        store.config.pausesMedia = true
         store.config.historyDays = 0
 
         let loaded = Store(directory: directory)
@@ -30,7 +31,19 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(loaded.config.terms, ["Supabase"])
         XCTAssertEqual(loaded.config.corrections, store.config.corrections)
         XCTAssertTrue(loaded.config.cleansDictation)
+        XCTAssertTrue(loaded.config.pausesMedia)
         XCTAssertEqual(loaded.config.historyDays, 0)
+    }
+
+    func testMediaPauseRequiresOptIn() throws {
+        XCTAssertFalse(Config().pausesMedia)
+        let folder = try makeTemporaryDirectory()
+        try write(#"{"playsSounds":false}"#, in: folder)
+        let store = Store(directory: folder)
+        XCTAssertFalse(store.config.pausesMedia)
+        store.config.pausesMedia = true
+        store.config.pausesMedia = false
+        XCTAssertFalse(Store(directory: folder).config.pausesMedia)
     }
 
     func testMissingKeysKeepDefaultsAndStoredValuesStay() throws {

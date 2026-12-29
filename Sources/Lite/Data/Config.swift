@@ -103,6 +103,7 @@ struct Config: Codable {
     var correctionMemory = CorrectionMemory()
     var preservesClipboard = true
     var playsSounds = true
+    var pausesMedia = false
     var unloadAfterMinutes = 10
     var historyDays = 30
     var finishedSetup = false
@@ -111,7 +112,7 @@ struct Config: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case speech, language, services, defaultModel, actions, cleansDictation, dictationActionID, terms, corrections
-        case preservesClipboard, playsSounds, unloadAfterMinutes, historyDays, finishedSetup, correctionMemory
+        case preservesClipboard, playsSounds, pausesMedia, unloadAfterMinutes, historyDays, finishedSetup, correctionMemory
         // Retain build 6's key so an upgrade or rollback keeps the switch.
         case usesVocabularyPack = "usesGPTVocabulary"
     }
@@ -164,6 +165,7 @@ struct Config: Codable {
         read(.correctionMemory, &correctionMemory)
         read(.preservesClipboard, &preservesClipboard)
         read(.playsSounds, &playsSounds)
+        read(.pausesMedia, &pausesMedia)
         read(.unloadAfterMinutes, &unloadAfterMinutes)
         read(.historyDays, &historyDays)
         read(.finishedSetup, &finishedSetup)

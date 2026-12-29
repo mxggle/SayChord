@@ -177,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func applicationWillTerminate(_: Notification) {
+        controller.finishMediaPause()
         controller.inserter.flushPendingClipboardRestore()
         controller.recorder.waitForPendingRecoveryPreservation()
     }

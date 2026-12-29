@@ -42,6 +42,7 @@ final class Controller: ObservableObject {
     let devices: AudioDeviceService
     let inserter = TextInsertionService()
     private let learner = CorrectionLearner()
+    private var media: DictationMedia?
     var showPreview: ((_ title: String, _ text: String) -> Void)?
 
     private var run = 0
@@ -92,6 +93,8 @@ final class Controller: ObservableObject {
         store.$config.map(\.actions).removeDuplicates().dropFirst()
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.registerActionHotkeys() }.store(in: &cancellables)
     }
+
+    func finishMediaPause() { media?.finishBeforeQuit() }
 
     // MARK: Hotkeys
 
@@ -270,6 +273,10 @@ final class Controller: ObservableObject {
                 try await start.value
                 guard id == run, phase == .preparing else { return }
                 phase = .recording(since: Date())
+                if startTask != nil, store.config.pausesMedia {
+                    if media == nil { media = DictationMedia() }
+                    media?.begin()
+                }
                 play("Tink")
             } catch {
                 guard id == run else { return }
@@ -290,6 +297,7 @@ final class Controller: ObservableObject {
             guard (try? await start.value) != nil, id == run else { return }
             let samples = await recorder.stopRecording(policy: .finalizeShortSpeech(releaseTail: .hotkeyStop))
             guard id == run else { return }
+            media?.end()
             play("Pop")
             recorder.flushActiveRecoveryRecording()
             let seconds = Double(samples.count) / 16_000
@@ -303,6 +311,7 @@ final class Controller: ObservableObject {
     }
 
     private func abandonRecording(keepAudio keep: Bool) {
+        media?.end()
         run += 1
         startTask?.cancel()
         startTask = nil

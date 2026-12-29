@@ -8,13 +8,14 @@
 	<key>CFBundleDisplayName</key><string>SayChord</string>
 	<key>CFBundleExecutable</key><string>SayChord</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.3.1</string>
-	<key>CFBundleVersion</key><string>15</string>
+	<key>CFBundleShortVersionString</key><string>0.3.2</string>
+	<key>CFBundleVersion</key><string>16</string>
 	<key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 	<key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>录音只用于把你说的话转成文字。</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>选择 Apple 语音时，用它在本机识别。</string>
+	<key>NSAppleEventsUsageDescription</key><string>在你开启录音时暂停媒体后，检查播放器状态和曲目，确保只恢复同一内容。</string>
 </dict>
 </plist>

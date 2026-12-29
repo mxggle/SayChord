@@ -138,6 +138,9 @@ private struct GeneralPage: View {
                     }
                 }
                 Toggle("开始和结束时播放提示音", isOn: $store.config.playsSounds)
+                SettingRow("录音时暂停媒体", detail: "结束后仅自动继续同一内容。无法确认时需手动播放。") {
+                    Toggle("录音时暂停媒体", isOn: $store.config.pausesMedia).labelsHidden()
+                }
             }
             Section("写入") {
                 SettingRow("写入后恢复剪贴板", detail: "原来复制的内容不会被听写覆盖") {
