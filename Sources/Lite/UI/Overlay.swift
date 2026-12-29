@@ -96,8 +96,8 @@ final class OverlayModel: ObservableObject {
 
     init(controller: Controller) { self.controller = controller }
 
-    /// Stopping and transcription share a single indicator, even for a very short tail.
-    var progressLabel: String? {
+    /// The visible indicator stays the same size. VoiceOver can still identify the stage.
+    var progressAccessibilityLabel: String? {
         switch phase {
         case .stopping, .transcribing: isLoading ? "载入中" : "转写中"
         case .processing: "处理中"
@@ -202,7 +202,6 @@ struct OverlayView: View {
             .frame(maxWidth: 480, maxHeight: .infinity, alignment: .bottom)
             // Outside the frame that centres the capsule, so its place and its width change together.
             .animation(reduceMotion ? nil : Motion.change, value: model.phase)
-            .animation(reduceMotion ? nil : Motion.change, value: model.isLoading)
             .animation(reduceMotion ? nil : Motion.change, value: model.app)
     }
 
@@ -226,7 +225,7 @@ struct OverlayView: View {
                     .accessibilityLabel(app.name)
                     .id(app.name).transition(.blurReplace)
             } else {
-                Image(systemName: model.progressLabel == nil ? "mic.fill" : "text.alignleft").font(.system(size: 15)).foregroundStyle(Tint.quiet).transition(.blurReplace)
+                Image(systemName: model.progressAccessibilityLabel == nil ? "mic.fill" : "text.alignleft").font(.system(size: 15)).foregroundStyle(Tint.quiet).transition(.blurReplace)
             }
         }
         .frame(width: 26, height: 26)
@@ -249,13 +248,12 @@ struct OverlayView: View {
         case .preparing, .recording, .stopping, .transcribing, .processing:
             if let action = model.action { Label(action.name, systemImage: action.icon).lineLimit(1).transition(Motion.swap) }
             time
-            if let label = model.progressLabel {
-                HStack(spacing: 6) {
-                    WorkingIndicator(still: reduceMotion)
-                    Text(label).fixedSize().contentTransition(.identity)
-                }
-                .foregroundStyle(Tint.working)
-                .transition(.identity)
+            if let label = model.progressAccessibilityLabel {
+                WorkingIndicator(still: reduceMotion)
+                    .foregroundStyle(Tint.working)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(label)
+                    .transition(.identity)
             } else {
                 if model.phase == .preparing { LateText(text: "准备麦克风") }
                 WaveBars(controller: model.controller, preparing: model.phase == .preparing, still: reduceMotion)
@@ -268,7 +266,7 @@ struct OverlayView: View {
 
     private var isRecording: Bool { if case .recording = model.phase { true } else { false } }
 
-    /// Same place and width from the first moment to the end, so nothing next to it moves.
+    /// Move the live and frozen digits as a unit as the capsule contracts.
     @ViewBuilder private var time: some View {
         if isRecording || model.phase == .preparing || !model.length.isEmpty {
             ZStack {
@@ -279,7 +277,7 @@ struct OverlayView: View {
                 default: Text(model.length).opacity(0.5).transition(.identity)
                 }
             }
-            .monospacedDigit().transition(Motion.swap)
+            .monospacedDigit().geometryGroup().transition(Motion.swap)
         }
     }
 }
@@ -317,7 +315,7 @@ private struct Shake: ViewModifier {
     }
 }
 
-/// A separate shape and label signal that the hotkey has already stopped dictation.
+/// A compact ring replaces the meter immediately when the hotkey is released.
 private struct WorkingIndicator: View {
     let still: Bool
 
@@ -336,7 +334,7 @@ private struct WorkingIndicator: View {
             }
         }
         .frame(width: 13, height: 13)
-        .accessibilityHidden(true)
+        .frame(width: 17, height: 20)
     }
 }
 
@@ -373,7 +371,6 @@ private struct WaveBars: View {
 /// Bar heights, 0…1. They rise quickly and fall slowly, so they never jump between two level readings.
 @MainActor
 private final class Bars {
-    // 11 bars occupy the same 58 pt as the ring and status, keeping the timer anchored.
     static let count = 11
     private var heights = [CGFloat](repeating: 0, count: count)
     private var last: TimeInterval?
