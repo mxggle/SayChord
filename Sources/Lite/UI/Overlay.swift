@@ -13,7 +13,8 @@ final class Overlay {
 
     init(controller: Controller) {
         model = OverlayModel(controller: controller)
-        controller.$phase.removeDuplicates().sink { [weak self] phase in
+        // Let the hotkey handler start the microphone before doing any window layout.
+        controller.$phase.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] phase in
             MainActor.assumeIsolated { phase == .idle ? self?.leave() : self?.show(phase) }
         }.store(in: &cancellables)
         controller.recognizer.$localState.map { $0 == .loading }.removeDuplicates().sink { [weak self] loading in
@@ -59,6 +60,7 @@ final class Overlay {
 
     private func makePanel() -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.animationBehavior = .none
         panel.level = .statusBar
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -82,6 +84,8 @@ final class OverlayModel: ObservableObject {
 
     @Published private(set) var phase: Controller.Phase = .idle
     @Published private(set) var action: Action?
+    /// Replace an outgoing result as a whole if the next dictation starts before it clears.
+    private(set) var capsuleID = 0
     /// Length of the recording that is being processed.
     @Published private(set) var length = ""
     /// The app the words go to.
@@ -93,6 +97,7 @@ final class OverlayModel: ObservableObject {
     init(controller: Controller) { self.controller = controller }
 
     func show(_ new: Controller.Phase) {
+        if new == .preparing, phase != .idle { capsuleID &+= 1 }
         if case .recording(let since) = phase, new == .transcribing {
             let seconds = Int(Date().timeIntervalSince(since))
             length = String(format: "%d:%02d", seconds / 60, seconds % 60)
@@ -121,8 +126,12 @@ final class OverlayModel: ObservableObject {
 }
 
 private enum Motion {
-    static let arrive = Animation.spring(response: 0.36, dampingFraction: 0.76)
+    static let arrive = Animation.easeOut(duration: 0.16)
     static let leave = Animation.easeIn(duration: 0.18)
+    static var restart: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.12).delay(0.05)),
+                    removal: .opacity.animation(.easeIn(duration: 0.05)))
+    }
     /// Between two states, so the capsule changes shape in one movement.
     static let change = Animation.spring(response: 0.34, dampingFraction: 0.84)
     static let pop = Animation.spring(response: 0.3, dampingFraction: 0.58)
@@ -136,7 +145,7 @@ private enum Tint {
     static let surface = Color(red: 0.09, green: 0.09, blue: 0.10).opacity(0.94)
     static let edge = Color.white.opacity(0.14)
     static let quiet = Color.white.opacity(0.55)
-    static let recording = Color(red: 1.0, green: 0.42, blue: 0.40)
+    static let recording = Color.white
     static let working = Color.white.opacity(0.85)
     static let done = Color(red: 0.30, green: 0.85, blue: 0.45)
     static let warning = Color(red: 1.0, green: 0.76, blue: 0.28)
@@ -150,6 +159,24 @@ struct OverlayView: View {
 
     var body: some View {
         let hidden = !model.isShown
+        // Animate one fully laid-out capsule. The idle view has no width to interpolate
+        // from, and arriving icons and bars should not run the in-session transitions.
+        ZStack {
+            if model.phase != .idle {
+                ZStack { capsule.id(model.capsuleID).transition(Motion.restart) }
+                    .transition(.identity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .offset(y: hidden && !reduceMotion ? 4 : 0)
+        .opacity(hidden ? 0 : 1)
+        .animation(hidden ? Motion.leave : Motion.arrive, value: hidden)
+        .padding(.bottom, 16)
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var capsule: some View {
         HStack(spacing: 10) { leading; details }
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(.white)
@@ -161,19 +188,11 @@ struct OverlayView: View {
             .overlay(Self.shape.strokeBorder(Tint.edge))
             .shadow(color: .black.opacity(0.28), radius: 12, y: 5)
             .modifier(Shake(message: failure, enabled: !reduceMotion))
-            .scaleEffect(hidden && !reduceMotion ? 0.9 : 1, anchor: .bottom)
-            .offset(y: hidden && !reduceMotion ? 10 : 0)
-            .opacity(hidden ? 0 : 1)
-            .animation(hidden ? Motion.leave : Motion.arrive, value: hidden)
             .frame(maxWidth: 480, maxHeight: .infinity, alignment: .bottom)
-            .padding(.bottom, 16)
-            .frame(maxWidth: .infinity)
             // Outside the frame that centres the capsule, so its place and its width change together.
-            .animation(Motion.change, value: model.phase)
-            .animation(Motion.change, value: model.isLoading)
-            .animation(Motion.change, value: model.app)
-            .environment(\.colorScheme, .dark)
-            .accessibilityElement(children: .combine)
+            .animation(reduceMotion ? nil : Motion.change, value: model.phase)
+            .animation(reduceMotion ? nil : Motion.change, value: model.isLoading)
+            .animation(reduceMotion ? nil : Motion.change, value: model.app)
     }
 
     private var failure: String? { if case .failed(let text) = model.phase { text } else { nil } }
@@ -221,7 +240,8 @@ struct OverlayView: View {
             time
             if model.phase == .transcribing, model.isLoading { Text("正在载入模型").foregroundStyle(Tint.quiet).transition(Motion.swap) }
             if model.phase == .preparing { LateText(text: "准备麦克风") }
-            WaveBars(controller: model.controller, listens: isRecording, still: reduceMotion).transition(Motion.swap)
+            WaveBars(controller: model.controller, listens: isRecording, preparing: model.phase == .preparing, still: reduceMotion)
+                .transition(Motion.swap)
         case .done(let text), .notice(let text), .failed(let text):
             Text(text).lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.vertical, 3).transition(Motion.swap)
         }
@@ -282,6 +302,7 @@ private struct Shake: ViewModifier {
 private struct WaveBars: View {
     let controller: Controller
     let listens: Bool
+    let preparing: Bool
     /// Reduce Motion: the bars keep showing the level, but nothing moves by itself.
     let still: Bool
     @State private var bars = Bars()
@@ -289,9 +310,12 @@ private struct WaveBars: View {
     private static let width: CGFloat = 3, gap: CGFloat = 2.5, height: CGFloat = 20
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: still && !listens)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: preparing || (still && !listens))) { context in
             // Read here instead of observed, so the level does not redraw the whole capsule.
-            let heights = bars.advance(to: context.date.timeIntervalSinceReferenceDate, level: CGFloat(controller.level), listens: listens, still: still)
+            // Leave the dots at rest until the microphone actually starts.
+            let heights = bars.advance(to: context.date.timeIntervalSinceReferenceDate,
+                                       level: listens ? CGFloat(controller.level) : 0,
+                                       listens: preparing || listens, still: still)
             Canvas { graphics, size in
                 for (i, value) in heights.enumerated() {
                     let height = Self.width + (Self.height - Self.width) * value
@@ -300,7 +324,7 @@ private struct WaveBars: View {
                 }
             }
         }
-        .foregroundStyle(listens ? Tint.recording : Tint.working)
+        .foregroundStyle(preparing ? Tint.quiet : listens ? Tint.recording : Tint.working)
         .frame(width: CGFloat(Bars.count) * (Self.width + Self.gap) - Self.gap, height: Self.height)
         .accessibilityHidden(true)
     }

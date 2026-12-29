@@ -64,6 +64,25 @@ final class ControllerTests: XCTestCase {
         for _ in 0..<50 where !controller.phase.isBusy && previews.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
+    func testOverlayKeepsOneCapsulePerDictationAndReplacesVisibleResultOnRestart() {
+        let overlay = OverlayModel(controller: controller)
+        overlay.show(.preparing)
+        overlay.isShown = true
+        let first = overlay.capsuleID
+        for phase in [Controller.Phase.recording(since: Date()), .transcribing, .written] {
+            overlay.show(phase)
+            XCTAssertEqual(overlay.capsuleID, first)
+        }
+        overlay.show(.preparing)
+        XCTAssertNotEqual(overlay.capsuleID, first)
+        XCTAssertEqual(overlay.length, "")
+        let second = overlay.capsuleID
+        overlay.show(.notice("已取消"))
+        overlay.isShown = false
+        overlay.show(.preparing)
+        XCTAssertNotEqual(overlay.capsuleID, second, "An outgoing notice may still be fading away")
+    }
+
     func testResultIsShownAndSaved() async {
         await start("原文", action)
         await waitUntilIdle()
