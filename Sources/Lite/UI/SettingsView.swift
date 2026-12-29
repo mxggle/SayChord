@@ -92,6 +92,7 @@ private struct GeneralPage: View {
     @State private var accessibility = false
     @State private var loginItem = SMAppService.mainApp.status
     @State private var loginProblem: String?
+    @State private var busy = false
     @State private var recordingKey: UnifiedHotkey?
     @State private var paletteKey: UnifiedHotkey?
 
@@ -138,6 +139,27 @@ private struct GeneralPage: View {
                     }
                 }
                 Toggle("开始和结束时播放提示音", isOn: $store.config.playsSounds)
+                if store.config.playsSounds {
+                    SettingRow("提示音风格") {
+                        Picker("提示音风格", selection: $store.config.dictationTone) {
+                            ForEach(DictationTone.allCases, id: \.self) { tone in
+                                Text(tone.title).tag(tone)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        Button {
+                            guard !controller.phase.isBusy else { return }
+                            controller.sounds.preview()
+                        } label: {
+                            Label("试听", systemImage: "play.fill").labelStyle(.titleAndIcon)
+                        }
+                        .help("依次试听开始和结束提示音")
+                    }
+                    .disabled(busy)
+                    .onReceive(controller.$phase.map(\.isBusy).removeDuplicates()) { busy = $0 }
+                    .onDisappear { controller.sounds.cancelPreview() }
+                }
                 SettingRow("录音时暂停媒体", detail: "结束后仅自动继续同一内容。无法确认时需手动播放。") {
                     Toggle("录音时暂停媒体", isOn: $store.config.pausesMedia).labelsHidden()
                 }

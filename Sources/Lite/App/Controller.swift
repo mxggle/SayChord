@@ -43,6 +43,7 @@ final class Controller: ObservableObject {
     let inserter = TextInsertionService()
     private let learner = CorrectionLearner()
     private var media: DictationMedia?
+    let sounds = DictationSounds()
     var showPreview: ((_ title: String, _ text: String) -> Void)?
 
     private var run = 0
@@ -86,6 +87,8 @@ final class Controller: ObservableObject {
             guard let self, self.store.config.speech == nil, let new = installed.subtracting(self.library.installed).sorted().first else { return }
             self.store.config.speech = .qwen(folder: new)
         } }.store(in: &cancellables)
+        store.$config.map { $0.playsSounds ? $0.dictationTone : nil }.removeDuplicates()
+            .sink { [weak self] in self?.sounds.prepare($0) }.store(in: &cancellables)
         store.$config.map(\.correctionMemory.enabled).removeDuplicates().dropFirst()
             .sink { [weak self] enabled in
                 if !enabled { self?.learner.stop() }
@@ -226,6 +229,7 @@ final class Controller: ObservableObject {
     // MARK: Recording
 
     private func newRun(_ action: Action?) -> Int {
+        sounds.cancelPreview()
         learner.stop()
         run += 1
         recordedSeconds = 0
@@ -277,7 +281,7 @@ final class Controller: ObservableObject {
                     if media == nil { media = DictationMedia() }
                     media?.begin()
                 }
-                play("Tink")
+                if startTask != nil { sounds.play(.start) }
             } catch {
                 guard id == run else { return }
                 hotkeys.cancelDictation()
@@ -298,7 +302,7 @@ final class Controller: ObservableObject {
             let samples = await recorder.stopRecording(policy: .finalizeShortSpeech(releaseTail: .hotkeyStop))
             guard id == run else { return }
             media?.end()
-            play("Pop")
+            sounds.play(.stop)
             recorder.flushActiveRecoveryRecording()
             let seconds = Double(samples.count) / 16_000
             recordedSeconds = seconds
@@ -570,10 +574,5 @@ final class Controller: ObservableObject {
         self.action = action
         self.level = level
         self.phase = phase
-    }
-
-    private func play(_ name: String) {
-        guard store.config.playsSounds else { return }
-        NSSound(named: name)?.play()
     }
 }
