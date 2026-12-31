@@ -117,7 +117,7 @@ extension Action {
         name = try c.decode(String.self, forKey: .name)
         prompt = try c.decode(String.self, forKey: .prompt)
         // Existing installations persist full prompts. Never overwrite a customized prompt.
-        if id == Action.presets.first?.id, prompt == LightCleanup.originalPrompt { prompt = LightCleanup.prompt }
+        if id == Action.presets.first?.id, LightCleanup.previousPrompts.contains(prompt) { prompt = LightCleanup.prompt }
         icon = (try? c.decode(String.self, forKey: .icon)) ?? "sparkles"
         // A model that cannot be read must not turn into "follow the default", which may be a cloud service.
         model = try c.decodeIfPresent(ModelChoice.self, forKey: .model)
