@@ -103,4 +103,6 @@ open dist/SayChord.app
 
 ## 来源与许可
 
+开发者：[X @szyproto](https://x.com/szyproto)。
+
 SayChord 是独立维护的项目。录音、快捷键、文字写入和 Qwen3 分段等代码源自 [TypeWhisper](https://github.com/TypeWhisper/typewhisper-mac)。项目采用 [GPL-3.0-or-later](LICENSE)。各依赖保留其原有许可，模型权重需另行下载。
