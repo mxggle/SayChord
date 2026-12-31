@@ -175,6 +175,11 @@ private struct GeneralPage: View {
                 }
             }
             UpdateSection(updater: updater)
+            Section("关于 SayChord") {
+                SettingRow("开发者") {
+                    Link("@szyproto · X", destination: URL(string: "https://x.com/szyproto")!)
+                }
+            }
         }
         .formStyle(.grouped)
         .onAppear(perform: refresh)
