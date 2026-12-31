@@ -105,7 +105,7 @@ enum LightCleanup {
             number = numeral.map { String(digits[$0]!) }.joined()
         } else {
             // Longer runs are not a real amount and could overflow.
-            guard numeral.count <= 16 else { return value }
+            guard numeral.count <= 16, numeral.filter({ $0 == "亿" }).count <= 1 else { return value }
             var total = 0, section = 0, digit = 0
             for character in numeral {
                 if let next = digits[character] {
@@ -114,7 +114,8 @@ enum LightCleanup {
                     section += max(digit, 1) * scale
                     digit = 0
                 } else if let scale = large[character] {
-                    total += (section + digit) * scale
+                    // 亿 scales everything before it, as in 一万亿.
+                    if character == "亿" { total = (total + section + digit) * scale } else { total += (section + digit) * scale }
                     section = 0
                     digit = 0
                 }
@@ -125,15 +126,21 @@ enum LightCleanup {
     }
 
     private static func amountTokens(in text: String) -> [Token] {
-        tokens(amounts, in: text).map { Token(value: arabic($0.value), range: $0.range) }
+        tokens(amounts, in: text).map { Token(value: arabic($0.value.filter { !$0.isWhitespace }), range: $0.range) }
     }
 
     private static func tokens(_ regex: NSRegularExpression, in text: String) -> [Token] {
         let string = text as NSString
         return regex.matches(in: text, range: NSRange(location: 0, length: string.length)).map {
-            Token(value: string.substring(with: $0.range).filter { !$0.isWhitespace }, range: $0.range)
+            Token(value: string.substring(with: $0.range), range: $0.range)
         }
     }
+
+    private static let word = try! NSRegularExpression(
+        pattern: #"[\p{Han}\p{Hiragana}\p{Katakana}]|[\p{L}\p{N}--[\p{Han}\p{Hiragana}\p{Katakana}]]+"#
+    )
+    /// Single Han or kana characters and whole words in other scripts, without punctuation.
+    private static func words(in text: String) -> [Token] { tokens(word, in: text.lowercased()) }
 
     /// Whether the result has the source's tokens in order, leaving out optional ones only.
     private static func keeps(_ source: [Token], in result: [Token]) -> Bool {
@@ -151,7 +158,26 @@ enum LightCleanup {
         let text = source as NSString
         let repairs = tokens(repair, in: source).map(\.range)
 
-        func revised(_ token: Token) -> Bool {
+        let sourceWords = words(in: source), resultWords = words(in: result)
+
+        /// The two characters, or the one Latin word, right after a token.
+        func following(_ end: Int, in words: [Token]) -> [String] {
+            let rest = words.drop { $0.range.location < end }.prefix(2).map(\.value)
+            guard let first = rest.first, first.count == 1, !first.allSatisfy(\.isASCII) else { return Array(rest.prefix(1)) }
+            return rest
+        }
+        func count(_ phrase: [String], in words: [Token]) -> Int {
+            words.indices.count { words[$0...].prefix(phrase.count).map(\.value) == phrase }
+        }
+        /// A token may go only together with the words it belongs to, or when a later value takes its place.
+        /// "不要上线" must never turn into "上线" because something else nearby was corrected.
+        func leaves(_ token: Token, replacements: [Token] = []) -> Bool {
+            let phrase = following(NSMaxRange(token.range), in: sourceWords)
+            guard !phrase.isEmpty else { return false }
+            return count(phrase, in: resultWords) < count(phrase, in: sourceWords)
+                || replacements.contains { following(NSMaxRange($0.range), in: resultWords) == phrase }
+        }
+        func corrected(_ token: Token) -> Bool {
             repairs.contains { $0.location >= NSMaxRange(token.range) && $0.location - NSMaxRange(token.range) <= repairReach }
         }
         func letters(_ range: NSRange) -> String {
@@ -162,9 +188,13 @@ enum LightCleanup {
             guard first.value == second.value else { return false }
             let end = NSMaxRange(first.range)
             let gap = letters(NSRange(location: end, length: second.range.location - end))
-            if gap.isEmpty || letters(NSRange(location: 0, length: first.range.location)).hasSuffix(gap) { return true }
-            let following = letters(NSRange(location: NSMaxRange(second.range), length: text.length - NSMaxRange(second.range))).prefix(2)
-            return following.count == 2 && gap.hasPrefix(following)
+            if gap.range(of: "^(?:对|嗯|呃|就|是|没错|那个|はい|yes|yeah)*$", options: .regularExpression) != nil { return true }
+            if letters(NSRange(location: 0, length: first.range.location)).hasSuffix(gap) { return true }
+            let next = following(NSMaxRange(second.range), in: sourceWords)
+            return !next.isEmpty && next == following(end, in: sourceWords)
+        }
+        func repeated(_ index: Int, in tokens: [Token]) -> Bool {
+            tokens[(index + 1)...].contains { restated(tokens[index], by: $0) } && leaves(tokens[index])
         }
 
         func code(in text: String) -> [Token] {
@@ -176,31 +206,32 @@ enum LightCleanup {
         }
         var literal = code(in: source)
         for index in literal.indices {
-            literal[index].optional = revised(literal[index])
-                || literal[(index + 1)...].contains { $0.value == literal[index].value }
+            literal[index].optional = corrected(literal[index]) && leaves(literal[index]) || repeated(index, in: literal)
         }
         if !keeps(literal, in: code(in: result)) { return "整理可能改动了代码、路径或链接" }
 
         var amount = amountTokens(in: source)
+        let resultAmounts = amountTokens(in: result)
         for index in amount.indices {
             let token = amount[index]
-            var optional = token.value == "1个" || revised(token) || amount[(index + 1)...].contains { $0.value == token.value }
-            if !optional, index + 1 < amount.count {
+            var withdrawn = corrected(token)
+            if !withdrawn, index + 1 < amount.count {
                 let end = NSMaxRange(token.range)
                 let gap = text.substring(with: NSRange(location: end, length: amount[index + 1].range.location - end))
-                optional = !tokens(repairBetweenAmounts, in: gap).isEmpty
+                withdrawn = !tokens(repairBetweenAmounts, in: gap).isEmpty
             }
-            amount[index].optional = optional
+            let replacements = resultAmounts.filter { new in new.value != token.value && amount[(index + 1)...].contains { $0.value == new.value } }
+            amount[index].optional = token.value == "1个" || withdrawn && leaves(token, replacements: replacements)
+                || repeated(index, in: amount)
         }
-        if !keeps(amount, in: amountTokens(in: result)) { return "整理可能改动了数字或单位" }
+        if !keeps(amount, in: resultAmounts) { return "整理可能改动了数字或单位" }
 
         // The 不 in 不对 or 不是 is part of the correction, not of the text.
         var modifier = tokens(modifiers, in: source.lowercased()).filter { token in
             !repairs.contains { NSIntersectionRange($0, token.range).length > 0 }
         }
         for index in modifier.indices {
-            modifier[index].optional = revised(modifier[index])
-                || modifier[(index + 1)...].contains { restated(modifier[index], by: $0) }
+            modifier[index].optional = corrected(modifier[index]) && leaves(modifier[index]) || repeated(index, in: modifier)
         }
         if !keeps(modifier, in: tokens(modifiers, in: result.lowercased())) { return "整理可能改动了否定或限定词" }
 
