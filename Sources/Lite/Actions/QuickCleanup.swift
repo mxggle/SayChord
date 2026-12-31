@@ -12,7 +12,8 @@ enum QuickCleanup {
 
     // A single pass before any keychain lookup or network request. Avoid sending clean
     // short commands, deliberate emphasis and technical literals for a second pass.
-    // Longer speech always goes: a repeated point or a silent change of mind has no local cue.
+    // Long speech always goes: a silent change of mind has no local cue. Speech recognition already
+    // drops many fillers, so a shorter text without a cue would only wait for nothing.
     private static let cues = try! NSRegularExpression(
         pattern: [
             #"嗯+[，,、。\s]|呃+|额[，,。]|那个[，,]|就是[，,]|就是说|不对[，,]|不是[，,]|算了|哦不|我(?:的意思)?是说|说错了|口误"#,
@@ -32,8 +33,12 @@ enum QuickCleanup {
               !text.contains("<source>"), !text.contains("</source>") else { return false }
         let range = NSRange(text.startIndex..., in: text)
         if cues.firstMatch(in: text, range: range) != nil { return true }
-        return words.numberOfMatches(in: text, range: range) >= 16
+        let length = words.numberOfMatches(in: text, range: range)
+        return length >= 30 || (length >= 16 && echo.firstMatch(in: text, range: range) != nil)
     }
+
+    /// The same two characters again a little later, as in "加载有点慢，加载的时候".
+    private static let echo = try! NSRegularExpression(pattern: #"([\p{Han}\p{Katakana}]{2}).{1,20}\1"#)
 
     /// One Han or kana character, or one word in other scripts.
     private static let words = try! NSRegularExpression(
@@ -48,6 +53,8 @@ enum QuickCleanup {
     struct TimedOut: Error {}
     static let timeoutNote = "轻度整理超时，已保留原文"
 
+    /// The fast tier costs twice as much per token, still a small fraction of a cent per dictation,
+    /// and avoids most slow answers.
     /// URLSession's timeout is an inactivity limit. Race it against a wall-clock
     /// deadline so even a slow trickle of data cannot hold up insertion.
     static func complete(_ api: AIClient, text: String, terms: [String], budget: Duration? = nil) async throws -> String {
@@ -55,7 +62,7 @@ enum QuickCleanup {
         return try await withThrowingTaskGroup(of: String.self) { group in
             group.addTask {
                 try await api.complete(model: "gpt-6-luna", system: PromptBuilder.system(Action.presets[0], terms: terms),
-                                       user: PromptBuilder.user(text), timeout: 8, fastCleanup: true)
+                                       user: PromptBuilder.user(text), timeout: 8, fastCleanup: true, tier: "fast")
             }
             group.addTask {
                 try await Task.sleep(until: deadline, tolerance: .milliseconds(4), clock: .continuous)

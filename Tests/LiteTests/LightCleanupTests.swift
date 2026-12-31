@@ -26,12 +26,13 @@ final class LightCleanupTests: XCTestCase {
 
     func testRoutingSkipsClearSentencesAndDetectsStutters() {
         for text in ["好的。", "这个按钮就是用来暂停的。", "我的老师今天请假。", "我们这个产品", "明日は何時ですか？",
-                     "This is very, very important.", "嗯，运行 --dry-run", "打开 https://example.org"] {
+                     "This is very, very important.", "嗯，运行 --dry-run", "打开 https://example.org",
+                     "明天下午麻烦你把会议室的投影仪提前打开。"] {
             XCTAssertFalse(QuickCleanup.needsRequest(text), text)
         }
         for text in ["我，我想试试。", "就是就是那个。", "它老师会把字写错。", "周三，不对，周四。", "えっと、来週です。",
                      "Please send the the link.", "算了明天再说", "这个页面加载有点慢，加载的时候也没有提示。",
-                     "Please check the login page and the signup page, then send me a short note about what is broken.", "Um, send it.", "I want to, I want to test it.",
+                     "Please check the login page and the signup page, then send me a short note about what is broken and who should fix it, so that we can plan the release.", "Um, send it.", "I want to, I want to test it.",
                      "我准备打开打开设置。", "先说一下、说一下原因。", String(repeating: "长句子", count: 20)] {
             XCTAssertTrue(QuickCleanup.needsRequest(text), text)
         }
@@ -62,6 +63,10 @@ final class LightCleanupTests: XCTestCase {
         check("是不是特别慢，只不过不影响使用", "是不是很慢，不影响使用。", safe: true)
         check("改成 30 元", "改成30元。", safe: true)
         check("先返回四零一，算了还是返回四零三吧", "还是返回403吧。", safe: true)
+        check("我们周三发，不是周三，是周四发，可能只发预览", "我们周四发，可能只发预览。", safe: true)
+        check("这个不是给老板的不是是给客户的", "这个是给客户的。", safe: true)
+        check("不是，我说的是另一个", "不是，我说的是另一个。", safe: true)
+        check("先不要告诉客户，因为没写完，反正就是不要跟他们说", "先不要告诉客户，因为没写完。", safe: true)
         check("明天九点开会，不对，十点", "明天十点开会。", safe: true)
         check("买 3 个苹果，不对，4 个", "买 4 个苹果。", safe: true)
         check("预算一万亿元", "预算1000000000000元。", safe: true)
@@ -81,6 +86,11 @@ final class LightCleanupTests: XCTestCase {
         check("买3个苹果和3个橙子", "买3个橙子。", safe: false)
         check("不要提交代码，不要提交文档", "提交代码，不要提交文档。", safe: false)
         check("不要上线，时间改成3点，不对，4点。", "上线，时间改成4点。", safe: false)
+        check("这个不是必须的", "这个是必须的。", safe: false)
+        check("嗯，买3个苹果，这不是给老板的", "这不是给老板的。", safe: false)
+        check("不要告诉客户，也不要删除备份", "不要告诉客户。", safe: false)
+        check("可能下雨，也可能降温", "可能下雨。", safe: false)
+        check("先发预览，不要提交代码", "先发预览。", safe: false)
         check("Run `git status`", "Run `gitstatus`", safe: false)
         check("预算一万两千元", "预算10200元。", safe: false)
         check("报价 30 元，不对，35 元", "报价 30 元。", safe: false)

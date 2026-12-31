@@ -79,6 +79,7 @@ final class AIClientTests: XCTestCase {
         XCTAssertEqual(sent.request.value(forHTTPHeaderField: "Authorization"), "Bearer test-key")
         XCTAssertEqual(sent.body["model"] as? String, "m")
         XCTAssertEqual(sent.body["reasoning_effort"] as? String, "low")
+        XCTAssertNil(sent.body["service_tier"])
         XCTAssertEqual(sent.body["messages"] as? [[String: String]], [["role": "system", "content": "sys"], ["role": "user", "content": "usr"]])
     }
 
@@ -90,6 +91,7 @@ final class AIClientTests: XCTestCase {
         let request = try XCTUnwrap(StubProtocol.requests.first)
         XCTAssertEqual(request.body["reasoning_effort"] as? String, "none")
         XCTAssertEqual(request.body["model"] as? String, "gpt-6-luna")
+        XCTAssertEqual(request.body["service_tier"] as? String, "fast")
         let messages = try XCTUnwrap(request.body["messages"] as? [[String: String]])
         XCTAssertEqual(messages.first?["content"], PromptBuilder.system(Action.presets[0], terms: ["SayChord"]))
         StubProtocol.responses = [(400, #"{"error":{"message":"Unsupported reasoning_effort"}}"#)]

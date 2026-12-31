@@ -36,13 +36,15 @@ func reportLaunch() {
 }
 
 /// Commands for checks without the user interface:
-/// --transcribe <model folder> <audio>… [--terms a,b], --dictate <model folder> <audio>… and --snapshot <folder>.
+/// --transcribe <model folder> <audio>… [--terms a,b], --dictate <model folder> <audio>…, --snapshot <folder> and
+/// --cleanup <text file, one dictation per line> <kind:model[:effort[:tier]]>…
 @MainActor
 enum CommandLineChecks {
     static func run(_ arguments: [String]) async -> Bool {
         switch arguments.dropFirst().first {
         case "--transcribe": await transcribe(Array(arguments.dropFirst(2)))
         case "--dictate": await dictate(Array(arguments.dropFirst(2)))
+        case "--cleanup": await cleanup(Array(arguments.dropFirst(2)))
         case "--snapshot": await snapshot(URL(fileURLWithPath: arguments[2]))
         case "--film": await film(URL(fileURLWithPath: arguments[2]))
         default: return false
@@ -68,6 +70,35 @@ enum CommandLineChecks {
         recognizer.unload()
         try? await Task.sleep(for: .seconds(1))
         print(String(format: "unloaded memory=%.0f MB", footprintMB()))
+    }
+
+    /// Compares models for automatic cleanup. It sends only the lines of the file, and reads the
+    /// configured services and their keys without changing or printing them.
+    private static func cleanup(_ arguments: [String]) async {
+        let settings = AppConstants.appSupportDirectory.appendingPathComponent("config.json")
+        guard let lines = try? String(contentsOfFile: arguments[0], encoding: .utf8).split(separator: "\n").map(String.init),
+              let data = try? Data(contentsOf: settings), let config = try? JSONDecoder().decode(Config.self, from: data)
+        else { return print("cannot read the text file or the settings") }
+        for spec in arguments.dropFirst() {
+            let parts = spec.components(separatedBy: ":")
+            guard parts.count > 1, let service = config.services.first(where: { $0.kind.rawValue == parts[0] }) else { print("\(spec): no such service"); continue }
+            let client = AIClient(service)
+            var times: [Int] = []
+            print("== \(spec)")
+            for line in lines {
+                let began = ContinuousClock.now
+                do {
+                    let answer = PromptBuilder.clean(try await client.complete(
+                        model: parts[1], system: PromptBuilder.system(Action.presets[0], terms: []), user: PromptBuilder.user(line), timeout: 15,
+                        fastCleanup: true, effort: parts.count > 2 ? parts[2] : nil, tier: parts.count > 3 ? parts[3] : nil
+                    ))
+                    times.append((ContinuousClock.now - began).ms)
+                    print("\(times.last!) ms, sends: \(QuickCleanup.needsRequest(line)), check: \(LightCleanup.problem(source: line, result: answer) ?? "ok")\n  \(line)\n  → \(answer)")
+                } catch { print("failed: \(error.localizedDescription)") }
+            }
+            times.sort()
+            if !times.isEmpty { print("median \(times[times.count / 2]) ms, slowest \(times.last!) ms, \(times.count) of \(lines.count) answered") }
+        }
     }
 
     /// Real recognition, the first action and the history. The result is printed, not typed anywhere.
