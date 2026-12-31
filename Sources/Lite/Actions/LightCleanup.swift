@@ -74,8 +74,14 @@ enum LightCleanup {
     )
     /// A clear sign that the speaker takes back what came just before.
     private static let repair = try! NSRegularExpression(
-        pattern: #"不对(?=[，,、…\s]|改成|改到|是|应该)|哦不|(?<!是)不是|说错了|口误|算了|我(?:的意思)?是说|いや[、,，]|違う|違った|間違え|訂正|じゃなくて|ではなく|やっぱり|\b(?:i mean|make that|no,? wait|wait,? no|scratch that|or rather)\b|[,，]\s*(?:sorry|actually)\b"#,
+        pattern: #"不对(?=[，,、…\s]|改成|改到|是|应该)|哦不|不是(?=[，,、…]|是|不是)|说错了|口误|算了|我(?:的意思)?是说|いや[、,，]|違う|違った|間違え|訂正|じゃなくて|ではなく|やっぱり|\b(?:i mean|make that|no,? wait|wait,? no|scratch that|or rather)\b|[,，]\s*(?:sorry|actually)\b"#,
         options: .caseInsensitive
+    )
+    /// Ordinary negation, unless it takes back words said just before: "周三发，不是周三，是周四".
+    private static let denial = try! NSRegularExpression(pattern: "(?<!是)不是")
+    /// The speaker says the previous point again in other words.
+    private static let restatement = try! NSRegularExpression(
+        pattern: #"反正|就是|总之|换句话说|我的意思|つまり|要するに|\b(?:basically|in other words|i mean)\b"#, options: .caseInsensitive
     )
     /// Weaker words count only when nothing else stands between two amounts.
     private static let repairBetweenAmounts = try! NSRegularExpression(
@@ -156,7 +162,6 @@ enum LightCleanup {
     static func problem(source: String, result: String) -> String? {
         if source == result { return nil }
         let text = source as NSString
-        let repairs = tokens(repair, in: source).map(\.range)
 
         let sourceWords = words(in: source), resultWords = words(in: result)
 
@@ -169,6 +174,10 @@ enum LightCleanup {
         func count(_ phrase: [String], in words: [Token]) -> Int {
             words.indices.count { words[$0...].prefix(phrase.count).map(\.value) == phrase }
         }
+        let repairs = tokens(repair, in: source).map(\.range) + tokens(denial, in: source).map(\.range).filter { denied in
+            let phrase = following(NSMaxRange(denied), in: sourceWords)
+            return phrase.count == 2 && count(phrase, in: sourceWords.filter { NSMaxRange($0.range) <= denied.location }) > 0
+        }
         /// A token may go only together with the words it belongs to, or when a later value takes its place.
         /// "不要上线" must never turn into "上线" because something else nearby was corrected.
         func leaves(_ token: Token, replacements: [Token] = []) -> Bool {
@@ -176,6 +185,11 @@ enum LightCleanup {
             guard !phrase.isEmpty else { return false }
             return count(phrase, in: resultWords) < count(phrase, in: sourceWords)
                 || replacements.contains { following(NSMaxRange($0.range), in: resultWords) == phrase }
+        }
+        /// Words such as 反正就是 lead into this token. "也不要" is a new instruction and does not count.
+        func saidAgain(_ token: Token) -> Bool {
+            let start = max(0, token.range.location - 8)
+            return !tokens(restatement, in: text.substring(with: NSRange(location: start, length: token.range.location - start))).isEmpty
         }
         func precedingStays(_ token: Token) -> Bool {
             let phrase = sourceWords.prefix { NSMaxRange($0.range) <= token.range.location }.suffix(2).map(\.value)
@@ -238,8 +252,10 @@ enum LightCleanup {
         for index in modifier.indices {
             let token = modifier[index]
             let inCue = repairs.contains { NSIntersectionRange($0, token.range).length > 0 }
-            let elsewhere = resultModifiers.contains { $0.value == token.value } && modifier.count { $0.value == token.value } > 1
-            modifier[index].optional = leaves(token) && (inCue || elsewhere && !precedingStays(token) || corrected(token))
+            let paraphrased = modifier.indices.contains { other in
+                other != index && modifier[other].value == token.value && saidAgain(modifier[max(index, other)])
+            }
+            modifier[index].optional = leaves(token) && (inCue || paraphrased && !precedingStays(token) || corrected(token))
                 || repeated(index, in: modifier)
         }
         if !keeps(modifier, in: resultModifiers) { return "整理可能改动了否定或限定词" }
