@@ -21,12 +21,12 @@ SayChord 是一款常驻菜单栏的 macOS 语音输入工具。你可以在本�
 
 ## 第一次使用
 
-1. 在配备 Apple 芯片、运行 macOS 15 或更高版本的 Mac 上，下载 [最新版本](https://github.com/mxggle/SayChord/releases/latest) 的 `SayChord-*.zip`。解压后把 SayChord 拖入「应用程序」。
+1. 在配备 Apple 芯片、运行 macOS 15 或更高版本的 Mac 上，下载 [最新版本](https://github.com/mxggle/SayChord/releases/latest) 的 `SayChord-*-notarized.tar.gz`。解压后把 SayChord 拖入「应用程序」。
 2. 打开应用，允许使用麦克风和辅助功能。麦克风用于录音，辅助功能用于全局快捷键和写入文字。
 3. 在「设置 → 模型」里下载 Qwen3-ASR，或添加语音服务并选择模型。macOS 26 及以上还可选择 Apple 语音。
 4. 将光标放在输入框里，轻按右侧 ⌥ 开始，再按一次结束。也可以按住说话、松开结束。按 Esc 取消。
 
-发行包使用本地签名，未经 Apple 公证。macOS 可能会阻止首次打开。请先确认下载来源和发布页列出的 SHA-256，再决定是否在「系统设置 → 隐私与安全性」中允许打开。
+`SayChord-*-notarized.tar.gz` 使用 Developer ID 签名，并经过 Apple 公证。同一页面的 `SayChord-*.zip` 沿用原来的本地签名，未经公证，供已安装的旧版在应用内更新。两者签名不同，不能通过应用内更新互相切换。手动换成公证版后，需要重新允许麦克风和辅助功能等权限。发布页列有 SHA-256，可用来核对下载的文件。
 
 ## 日常使用
 
