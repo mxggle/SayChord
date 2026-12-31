@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var settings: NSWindow?
     private var cancellables: Set<AnyCancellable> = []
 
+    func applicationWillFinishLaunching(_: Notification) {
+        NSApp.mainMenu = MainMenu.make(target: self, openSettings: #selector(openSettings))
+    }
+
     func applicationDidFinishLaunching(_: Notification) {
         let store = Store()
         controller = Controller(store: store, history: History(), library: ModelLibrary())
