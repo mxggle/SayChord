@@ -40,10 +40,15 @@ final class Palette {
 
     private final class KeyPanel: NSPanel {
         var onKey: ((NSEvent) -> Bool)?
+        private let edit = MainMenu.edit()
         override var canBecomeKey: Bool { true }
         override func sendEvent(_ event: NSEvent) {
             if event.type == .keyDown, onKey?(event) == true { return }
             super.sendEvent(event)
+        }
+        /// The panel has the keys while another app stays active, so it does not rely on the main menu.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            super.performKeyEquivalent(with: event) || edit.performKeyEquivalent(with: event)
         }
     }
 
