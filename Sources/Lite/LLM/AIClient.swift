@@ -19,7 +19,8 @@ struct AIClient {
 
     // MARK: Text
 
-    func complete(model: String, system: String, user: String, timeout: TimeInterval, fastCleanup: Bool = false) async throws -> String {
+    func complete(model: String, system: String, user: String, timeout: TimeInterval,
+                  fastCleanup: Bool = false, effort: String? = nil, tier: String? = nil) async throws -> String {
         if service.kind == .anthropic {
             let body: [String: Any] = [
                 "model": model, "max_tokens": 8192, "system": system, "messages": [["role": "user", "content": user]],
@@ -33,7 +34,8 @@ struct AIClient {
         ]
         // Cleanup needs no long thinking. Models without this setting answer 400, then it is left out.
         let setsEffort = service.kind == .openAI || service.kind == .gemini
-        if setsEffort { body["reasoning_effort"] = fastCleanup ? "none" : "low" }
+        if setsEffort { body["reasoning_effort"] = effort ?? (fastCleanup ? "none" : "low") }
+        if let tier, service.kind == .openAI { body["service_tier"] = tier }
         var json: [String: Any]
         do {
             json = try await send(try request("chat/completions", json: body, timeout: timeout))

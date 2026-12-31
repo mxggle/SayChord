@@ -74,7 +74,7 @@ enum LightCleanup {
     )
     /// A clear sign that the speaker takes back what came just before.
     private static let repair = try! NSRegularExpression(
-        pattern: #"不对(?=[，,、…\s]|改成|改到|是|应该)|哦不|不是[，,、]|说错了|口误|算了|我(?:的意思)?是说|いや[、,，]|違う|違った|間違え|訂正|じゃなくて|ではなく|やっぱり|\b(?:i mean|make that|no,? wait|wait,? no|scratch that|or rather)\b|[,，]\s*(?:sorry|actually)\b"#,
+        pattern: #"不对(?=[，,、…\s]|改成|改到|是|应该)|哦不|(?<!是)不是|说错了|口误|算了|我(?:的意思)?是说|いや[、,，]|違う|違った|間違え|訂正|じゃなくて|ではなく|やっぱり|\b(?:i mean|make that|no,? wait|wait,? no|scratch that|or rather)\b|[,，]\s*(?:sorry|actually)\b"#,
         options: .caseInsensitive
     )
     /// Weaker words count only when nothing else stands between two amounts.
@@ -177,6 +177,10 @@ enum LightCleanup {
             return count(phrase, in: resultWords) < count(phrase, in: sourceWords)
                 || replacements.contains { following(NSMaxRange($0.range), in: resultWords) == phrase }
         }
+        func precedingStays(_ token: Token) -> Bool {
+            let phrase = sourceWords.prefix { NSMaxRange($0.range) <= token.range.location }.suffix(2).map(\.value)
+            return !phrase.isEmpty && count(phrase, in: resultWords) >= count(phrase, in: sourceWords)
+        }
         func corrected(_ token: Token) -> Bool {
             repairs.contains { $0.location >= NSMaxRange(token.range) && $0.location - NSMaxRange(token.range) <= repairReach }
         }
@@ -226,14 +230,19 @@ enum LightCleanup {
         }
         if !keeps(amount, in: resultAmounts) { return "整理可能改动了数字或单位" }
 
-        // The 不 in 不对 or 不是 is part of the correction, not of the text.
-        var modifier = tokens(modifiers, in: source.lowercased()).filter { token in
-            !repairs.contains { NSIntersectionRange($0, token.range).length > 0 }
-        }
+        // The 不 in 不对 or 不是 may belong to the correction, so it can go, but it can also stay.
+        // Any other limit goes only with its own words, and only for a repeat or a correction.
+        // Both sides of it count: 不要 stands before its words, だけ and ない after them.
+        var modifier = tokens(modifiers, in: source.lowercased())
+        let resultModifiers = tokens(modifiers, in: result.lowercased())
         for index in modifier.indices {
-            modifier[index].optional = corrected(modifier[index]) && leaves(modifier[index]) || repeated(index, in: modifier)
+            let token = modifier[index]
+            let inCue = repairs.contains { NSIntersectionRange($0, token.range).length > 0 }
+            let elsewhere = resultModifiers.contains { $0.value == token.value } && modifier.count { $0.value == token.value } > 1
+            modifier[index].optional = leaves(token) && (inCue || elsewhere && !precedingStays(token) || corrected(token))
+                || repeated(index, in: modifier)
         }
-        if !keeps(modifier, in: tokens(modifiers, in: result.lowercased())) { return "整理可能改动了否定或限定词" }
+        if !keeps(modifier, in: resultModifiers) { return "整理可能改动了否定或限定词" }
 
         // Cleaning removes words. A clearly longer text is an answer or an addition.
         if result.count > source.count * 13 / 10 + 12 { return "整理可能添加了内容" }

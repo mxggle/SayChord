@@ -12,7 +12,8 @@ enum QuickCleanup {
 
     // A single pass before any keychain lookup or network request. Avoid sending clean
     // short commands, deliberate emphasis and technical literals for a second pass.
-    // Longer speech always goes: a repeated point or a silent change of mind has no local cue.
+    // Long speech always goes: a silent change of mind has no local cue. Speech recognition already
+    // drops many fillers, so a shorter text without a cue would only wait for nothing.
     private static let cues = try! NSRegularExpression(
         pattern: [
             #"嗯+[，,、。\s]|呃+|额[，,。]|那个[，,]|就是[，,]|就是说|不对[，,]|不是[，,]|算了|哦不|我(?:的意思)?是说|说错了|口误"#,
@@ -32,8 +33,12 @@ enum QuickCleanup {
               !text.contains("<source>"), !text.contains("</source>") else { return false }
         let range = NSRange(text.startIndex..., in: text)
         if cues.firstMatch(in: text, range: range) != nil { return true }
-        return words.numberOfMatches(in: text, range: range) >= 16
+        let length = words.numberOfMatches(in: text, range: range)
+        return length >= 30 || (length >= 16 && echo.firstMatch(in: text, range: range) != nil)
     }
+
+    /// The same two characters again a little later, as in "加载有点慢，加载的时候".
+    private static let echo = try! NSRegularExpression(pattern: #"([\p{Han}\p{Katakana}]{2}).{1,20}\1"#)
 
     /// One Han or kana character, or one word in other scripts.
     private static let words = try! NSRegularExpression(
