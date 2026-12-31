@@ -53,6 +53,8 @@ enum QuickCleanup {
     struct TimedOut: Error {}
     static let timeoutNote = "轻度整理超时，已保留原文"
 
+    /// The fast tier costs twice as much per token, still a small fraction of a cent per dictation,
+    /// and avoids most slow answers.
     /// URLSession's timeout is an inactivity limit. Race it against a wall-clock
     /// deadline so even a slow trickle of data cannot hold up insertion.
     static func complete(_ api: AIClient, text: String, terms: [String], budget: Duration? = nil) async throws -> String {
@@ -60,7 +62,7 @@ enum QuickCleanup {
         return try await withThrowingTaskGroup(of: String.self) { group in
             group.addTask {
                 try await api.complete(model: "gpt-6-luna", system: PromptBuilder.system(Action.presets[0], terms: terms),
-                                       user: PromptBuilder.user(text), timeout: 8, fastCleanup: true)
+                                       user: PromptBuilder.user(text), timeout: 8, fastCleanup: true, tier: "fast")
             }
             group.addTask {
                 try await Task.sleep(until: deadline, tolerance: .milliseconds(4), clock: .continuous)
