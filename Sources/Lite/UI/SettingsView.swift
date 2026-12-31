@@ -544,7 +544,7 @@ private struct ActionsPage: View {
         guard let target = store.config.dictationTarget else { return "先在“模型”里添加 AI 服务并选择默认模型" }
         if let action = store.config.actions.first(where: { $0.id == store.config.dictationActionID }),
            QuickCleanup.supports(action, config: store.config) {
-            return "简短清晰的句子直接写入。需要整理时发送文字到 OpenAI，等待超过 1.5 秒就使用原文。"
+            return "简短清晰的句子直接写入。较长或需要整理的文字会发送到 OpenAI，等待 2 到 6 秒仍未完成就使用原文。"
         }
         return target.isLocal ? "文字只在本机处理" : "开启后，每次听写的文字都会发送到 \(target.name)"
     }

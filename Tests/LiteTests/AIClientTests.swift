@@ -90,6 +90,8 @@ final class AIClientTests: XCTestCase {
         let request = try XCTUnwrap(StubProtocol.requests.first)
         XCTAssertEqual(request.body["reasoning_effort"] as? String, "none")
         XCTAssertEqual(request.body["model"] as? String, "gpt-6-luna")
+        let messages = try XCTUnwrap(request.body["messages"] as? [[String: String]])
+        XCTAssertEqual(messages.first?["content"], PromptBuilder.system(Action.presets[0], terms: ["SayChord"]))
         StubProtocol.responses = [(400, #"{"error":{"message":"Unsupported reasoning_effort"}}"#)]
         do {
             _ = try await QuickCleanup.complete(client(.openAI), text: "Um, hi", terms: [])
